@@ -2,9 +2,7 @@
 
 A responsive weather dashboard for cities worldwide, built with HTML, CSS and vanilla JavaScript. It gets live weather from the Open-Meteo API, with no framework, build step or API key.
 
-<!-- After deployment, remove the comment markers around the next line:
-**Live demo:** https://zoyadev-123.github.io/weather-dashboard/
--->
+**[View Live Application](https://zoyadev-123.github.io/weather-dashboard/)**
 
 ## Screenshots
 
