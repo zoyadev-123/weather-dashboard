@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Windsock: weather dashboard</title>
+  <meta name="description" content="Current conditions, hourly and seven-day forecasts for cities worldwide. Built with vanilla JavaScript and the Open-Meteo API.">
+  <meta name="theme-color" content="#e6ecf0">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M5 3v27' stroke='%23527083' stroke-width='3'/%3E%3Cpath d='M7 4l22 6v7L7 20z' fill='%23d9480f'/%3E%3C/svg%3E">
+
+  <!-- Overpass is based on road-sign lettering: made to be read quickly. -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@200..800&display=swap">
+
+  <!-- Apply the theme before the page is painted, so dark mode never flashes white. -->
+  <script>
+    (function () {
+      var saved = null;
+      try { saved = JSON.parse(localStorage.getItem("windsock.theme")); } catch (e) { /* use system theme */ }
+      var systemDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+      document.documentElement.dataset.theme =
+        saved === "dark" || saved === "light" ? saved : (systemDark ? "dark" : "light");
+    })();
+  </script>
+
+  <link rel="stylesheet" href="style.css">
+  <script src="script.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to weather</a>
+
+  <!-- ICONS: each <symbol> is drawn once here and reused with <use href="#id">. -->
+  <svg class="icon-sprite" aria-hidden="true" focusable="false">
+    <symbol id="i-sun" viewBox="0 0 48 48">
+      <circle class="fill-sun" cx="24" cy="24" r="9"/>
+      <path class="line-sun" d="M24 5v5M24 38v5M5 24h5M38 24h5M10.6 10.6l3.5 3.5M33.9 33.9l3.5 3.5M37.4 10.6l-3.5 3.5M14.1 33.9l-3.5 3.5"/>
+    </symbol>
+    <symbol id="i-moon" viewBox="0 0 48 48">
+      <path class="fill-moon" d="M37 29.5A15.5 15.5 0 1 1 20.500 9.500 12.500 12.500 0 0 0 37 29.500z"/>
+    </symbol>
+    <symbol id="i-partly-day" viewBox="0 0 48 48">
+      <circle class="fill-sun" cx="18" cy="17" r="7"/>
+      <path class="line-sun" d="M18 3.500v3.500M4.500 17H8M8.500 7.500l2.400 2.400M27.500 7.500l-2.400 2.400"/>
+      <path class="fill-cloud" d="M17 40a8 8 0 0 1-.6-16A10.500 10.500 0 0 1 36.500 26 7 7 0 0 1 36 40z"/>
+    </symbol>
+    <symbol id="i-partly-night" viewBox="0 0 48 48">
+      <path class="fill-moon" d="M26 19.500A9.500 9.500 0 1 1 15.500 6.500 8 8 0 0 0 26 19.500z"/>
+      <path class="fill-cloud" d="M17 40a8 8 0 0 1-.6-16A10.500 10.500 0 0 1 36.500 26 7 7 0 0 1 36 40z"/>
+    </symbol>
+    <symbol id="i-cloud" viewBox="0 0 48 48">
+      <path class="fill-cloud-back" d="M23 26a6 6 0 0 1 0-12 9 9 0 0 1 16.500 2A5.500 5.500 0 0 1 39 27z"/>
+      <path class="fill-cloud" d="M14 39a8 8 0 0 1-.6-16A10.500 10.500 0 0 1 33.500 25 7 7 0 0 1 33 39z"/>
+    </symbol>
+    <symbol id="i-fog" viewBox="0 0 48 48">
+      <path class="fill-cloud" d="M14 26a7.500 7.500 0 0 1 0-15A10.500 10.500 0 0 1 34 13a6.600 6.600 0 0 1 0 13z"/>
+      <path class="line-cloud" d="M8 32h32M13 38h26M8 44h20"/>
+    </symbol>
+    <symbol id="i-drizzle" viewBox="0 0 48 48">
+      <path class="fill-cloud" d="M14 29a8 8 0 0 1-.6-16A10.500 10.500 0 0 1 33.500 15 7 7 0 0 1 33 29z"/>
+      <path class="line-rain" d="M16 35l-1 3M25 35l-1 3M34 35l-1 3"/>
+    </symbol>
+    <symbol id="i-rain" viewBox="0 0 48 48">
+      <path class="fill-cloud" d="M14 27a8 8 0 0 1-.6-16A10.500 10.500 0 0 1 33.500 13 7 7 0 0 1 33 27z"/>
+      <path class="line-rain" d="M15 32l-3.500 10M24 32l-3.500 10M33 32l-3.500 10"/>
+    </symbol>
+    <symbol id="i-snow" viewBox="0 0 48 48">
+      <path class="fill-cloud" d="M14 27a8 8 0 0 1-.6-16A10.500 10.500 0 0 1 33.500 13 7 7 0 0 1 33 27z"/>
+      <path class="line-snow" d="M14 32v6M11 35h6M24 37v6M21 40h6M34 32v6M31 35h6"/>
+    </symbol>
+    <symbol id="i-storm" viewBox="0 0 48 48">
+      <path class="fill-cloud" d="M14 28a8 8 0 0 1-.6-16A10.500 10.500 0 0 1 33.500 14 7 7 0 0 1 33 28z"/>
+      <path class="fill-sun" d="M25 25l-9 11h6l-3 9 11-13h-6l4-7z"/>
+    </symbol>
+    <symbol id="i-unknown" viewBox="0 0 48 48"><path class="line-cloud" d="M14 24h20"/></symbol>
+
+    <!-- Interface icons take the text colour of whatever they sit in. -->
+    <symbol id="i-search" viewBox="0 0 24 24"><path class="line-ui" d="M10.500 17a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM15.500 15.500L21 21"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path class="star-shape" d="M12 3.200l2.700 5.600 6.100.8-4.500 4.300 1.100 6.100L12 17.100 6.600 20l1.100-6.100-4.500-4.300 6.100-.8z"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path class="line-ui" d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path class="line-ui" d="M20 12a8 8 0 1 1-2.600-5.900M20 3v4.500h-4.500"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path class="line-ui" d="M12 21V4M6 10l6-6 6 6"/></symbol>
+    <symbol id="i-theme" viewBox="0 0 24 24"><path class="line-ui" d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z"/><path fill="currentColor" d="M12 3a9 9 0 0 1 0 18z"/></symbol>
+  </svg>
+
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <h1 class="brand">
+        <svg class="brand-mark" viewBox="0 0 40 32" aria-hidden="true">
+          <path class="brand-pole" d="M4 2v28"/>
+          <path class="brand-orange" d="M6 4l8 2v14l-8 1zM22 8l7 1.700v8.800l-7 .8z"/>
+          <path class="brand-pale" d="M14 6l8 2v11.300l-8 .7zM29 9.700l7 1.800v6.200l-7 .8z"/>
+        </svg>
+        Windsock
+      </h1>
+
+      <form class="search" id="search-form" role="search" autocomplete="off">
+        <label class="visually-hidden" for="search-input">Search for a city</label>
+        <svg class="search-icon" aria-hidden="true"><use href="#i-search"/></svg>
+        <!-- ARIA "combobox" pattern: focus stays in the input while arrow keys move through the list. -->
+        <input id="search-input" type="text" placeholder="Search for a city" maxlength="80"
+               role="combobox" aria-expanded="false" aria-controls="suggestions"
+               aria-autocomplete="list" autocapitalize="words" spellcheck="false" enterkeyhint="search">
+        <button class="search-submit" type="submit">Search</button>
+        <div class="suggest-panel" id="suggest-panel" hidden>
+          <ul id="suggestions" role="listbox" aria-label="Matching cities"></ul>
+          <p id="suggest-message" class="suggest-message" hidden></p>
+        </div>
+      </form>
+
+      <div class="controls">
+        <div class="unit-toggle" role="group" aria-label="Temperature unit">
+          <button type="button" data-unit="c" aria-pressed="true" aria-label="Celsius">°C</button>
+          <button type="button" data-unit="f" aria-pressed="false" aria-label="Fahrenheit">°F</button>
+        </div>
+        <button class="icon-button" id="theme-toggle" type="button" aria-pressed="false" aria-label="Dark mode" title="Dark mode">
+          <svg aria-hidden="true"><use href="#i-theme"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="progress" id="progress" hidden></div>
+  </header>
+
+  <main class="wrap" id="main" tabindex="-1">
+    <nav class="places" id="places" aria-label="Saved and recent cities" hidden>
+      <section class="places-group" id="favourites-group" aria-labelledby="favourites-title">
+        <h2 id="favourites-title">Favourites</h2>
+        <ul class="chips" id="favourites-list"></ul>
+      </section>
+      <section class="places-group" id="recents-group" aria-labelledby="recents-title">
+        <h2 id="recents-title">Recent</h2>
+        <ul class="chips" id="recents-list"></ul>
+        <button class="text-button" id="clear-recents" type="button">Clear recent</button>
+      </section>
+    </nav>
+
+    <!-- Screen readers announce updates to this line; it isn't visible. -->
+    <p class="visually-hidden" id="status" role="status"></p>
+
+    <div class="alert" id="alert" role="alert" hidden>
+      <div>
+        <p class="alert-title" id="alert-title"></p>
+        <p id="alert-text"></p>
+      </div>
+      <button class="button" id="alert-retry" type="button">Try again</button>
+      <button class="icon-button" id="alert-close" type="button" aria-label="Dismiss message">
+        <svg aria-hidden="true"><use href="#i-close"/></svg>
+      </button>
+    </div>
+
+    <section class="empty" id="empty">
+      <h2>Which way is the wind blowing?</h2>
+      <p>Search for any city to see its weather now, hour by hour, and for the week ahead. Or start with one of these.</p>
+      <ul class="chips" id="starter-list"></ul>
+    </section>
+
+    <div class="skeleton" id="skeleton" aria-hidden="true" hidden>
+      <div class="skeleton-hero"></div>
+      <div class="skeleton-panel"></div>
+      <div class="skeleton-panel"></div>
+    </div>
+
+    <div class="dashboard" id="dashboard" hidden>
+      <section class="now" id="now" aria-labelledby="city-name">
+        <div class="now-main">
+          <div class="now-head">
+            <div>
+              <h2 id="city-name"></h2>
+              <p id="city-region"></p>
+            </div>
+            <button class="favourite-button" id="favourite-toggle" type="button" aria-pressed="false">
+              <svg aria-hidden="true"><use href="#i-star"/></svg>
+              <span id="favourite-label">Add to favourites</span>
+            </button>
+          </div>
+          <div class="now-reading">
+            <svg class="now-icon" aria-hidden="true"><use id="now-icon" href="#i-unknown"/></svg>
+            <p class="now-temp" id="now-temp"></p>
+            <div>
+              <p class="now-condition" id="now-condition"></p>
+              <p id="now-range"></p>
+            </div>
+          </div>
+        </div>
+
+        <figure class="sun" id="sun">
+          <figcaption id="local-time"></figcaption>
+          <svg class="sun-arc" id="sun-arc" viewBox="0 0 480 150" aria-hidden="true"></svg>
+          <dl class="sun-times">
+            <div><dt>Sunrise</dt><dd id="sunrise"></dd></div>
+            <div><dt>Daylight</dt><dd id="daylight"></dd></div>
+            <div><dt>Sunset</dt><dd id="sunset"></dd></div>
+          </dl>
+        </figure>
+      </section>
+
+      <dl class="readings" aria-label="Current details">
+        <div><dt>Feels like</dt><dd id="feels-like"></dd></div>
+        <div><dt>Humidity</dt><dd id="humidity"></dd></div>
+        <div>
+          <dt>
+    Wind
+    <span class="wind-unit-switch" role="group" aria-label="Wind speed unit">
+        <button type="button" id="wind-kmh" aria-pressed="true">km/h</button>
+        <button type="button" id="wind-mph" aria-pressed="false">mph</button>
+    </span>
+</dt>
+          <dd><span id="wind"></span>
+            <span class="wind-from"><small id="wind-direction"></small>
+              <svg class="wind-arrow" id="wind-arrow" aria-hidden="true"><use href="#i-arrow"/></svg></span></dd>
+        </div>
+        <div><dt>Visibility</dt><dd id="visibility"></dd></div>
+        <div><dt>Highest UV today</dt><dd id="uv"></dd></div>
+      </dl>
+
+      <section class="panel" aria-labelledby="hourly-title">
+        <div class="panel-head">
+          <h2 id="hourly-title">Next 24 hours</h2>
+          <p>Temperature and chance of rain or snow. Shaded hours are night.</p>
+        </div>
+        <p class="panel-empty" id="hourly-empty" hidden>Hourly data isn't available for this place right now.</p>
+        <!-- tabindex lets keyboard users scroll this area with the arrow keys. -->
+        <div class="hourly-scroll" id="hourly-scroll" tabindex="0" role="group" aria-label="Hourly forecast, scrollable">
+          <div class="hourly-track" id="hourly-track">
+            <svg class="hourly-line" id="hourly-line" aria-hidden="true"></svg>
+            <ol id="hourly-list"></ol>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="daily-title">
+        <div class="panel-head">
+          <h2 id="daily-title">Seven-day forecast</h2>
+          <p>Bars run from each day's low to its high, all on the same scale.</p>
+        </div>
+        <p class="panel-empty" id="daily-empty" hidden>The seven-day forecast isn't available for this place right now.</p>
+        <ol class="days" id="daily-list"></ol>
+      </section>
+
+      <div class="updated">
+        <p>Last updated <time id="updated-time"></time>. <a href="https://open-meteo.com/">Weather data by Open-Meteo.com</a></p>
+        <button class="text-button" id="refresh" type="button">
+          <svg aria-hidden="true"><use href="#i-refresh"/></svg> Refresh
+        </button>
+      </div>
+    </div>
+  </main>
+
+  <footer class="wrap footer">
+    <p>
+      Weather data is from Open-Meteo, licensed under
+      <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>; temperatures are rounded and converted here.
+      City search uses <a href="https://www.geonames.org/">GeoNames</a> data.
+    </p>
+  </footer>
+
+  <noscript><p class="wrap">Windsock needs JavaScript to load the weather. Turn it on and reload the page.</p></noscript>
+</body>
+</html>
